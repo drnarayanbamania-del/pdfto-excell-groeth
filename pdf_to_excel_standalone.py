@@ -115,7 +115,7 @@ def parse_excel_growth_records(excel_path):
     aliases = {
         "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
         "mother": {"mother", "mothername", "nameofmother", "guardianname"},
-        "father": {"father", "fathername", "nameof father", "nameof father", "parentname"},
+        "father": {"father", "fathername", "nameofather", "parentname"},
         "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
         "weight": {"weight", "weightkg", "wt"},
         "height": {"height", "heightcm", "length", "lengthcm"},
