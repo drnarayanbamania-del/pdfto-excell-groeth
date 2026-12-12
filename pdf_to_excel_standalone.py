@@ -132,7 +132,7 @@ def parse_excel_growth_records(excel_path):
                 header_row, headers = row_number, values
                 break
         if header_row is None:
-            raise ValueError("Could not find a header row containing required columns: dob, weight and height (searched the first 20 rows).")
+            raise ValueError("Could not find all required source columns: Child Name, Father Name, Mother Name, DOB, Weight and Height (searched the first 20 rows).")
         columns = {}
         for index, header in enumerate(headers):
             key = _normalize_header(header)
@@ -140,8 +140,6 @@ def parse_excel_growth_records(excel_path):
                 if key in names and field not in columns:
                     columns[field] = index
         missing = [field for field in ("name", "father", "mother", "dob", "weight", "height") if field not in columns]
-        if missing:
-            raise ValueError("Source Excel is missing required columns: " + ", ".join(missing))
         if missing:
             raise ValueError("Source Excel is missing required columns: " + ", ".join(missing))
         records = []
