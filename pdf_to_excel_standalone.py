@@ -196,7 +196,8 @@ def launch_gui():
 
     root = tk.Tk()
     root.title("PDF to Excel Updater - Growth Records")
-    root.geometry("700x500")
+    root.geometry("780x620")
+    root.minsize(740, 580)
 
     pdf_path = [None]
     excel_path = [None]
@@ -263,6 +264,14 @@ def launch_gui():
 
     tk.Button(root, text="🚀 Process & Update Excel", command=process, bg="#E91E63", fg="white", font=("Segoe UI", 12, "bold"), height=2).pack(fill=tk.X, padx=50, pady=15)
 
+    def open_excel_tools():
+        try:
+            from excel_tools import launch_excel_tools
+            launch_excel_tools(root)
+        except Exception as e:
+            messagebox.showerror("Excel Tools", str(e))
+
+    tk.Button(root, text="📊 Open Excel Tools (Update / Merge / Convert)", command=open_excel_tools, bg="#673AB7", fg="white", font=("Segoe UI", 11, "bold"), height=2).pack(fill=tk.X, padx=50, pady=6)
     log_frame = tk.LabelFrame(root, text="Log", padx=10, pady=10)
     log_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
     global log_text
@@ -276,7 +285,6 @@ def launch_gui():
         except Exception as e:
             messagebox.showerror("Excel Tools", str(e))
 
-    tk.Button(root, text="📊 Open Excel Tools (Update / Merge / Convert)", command=open_excel_tools, bg="#673AB7", fg="white", font=("Segoe UI", 11, "bold"), height=2).pack(fill=tk.X, padx=50, pady=6)
 
     root.mainloop()
 
