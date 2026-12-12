@@ -103,7 +103,7 @@ class ExcelToolsTests(unittest.TestCase):
         from pdf_to_excel_standalone import parse_excel_growth_records
 
         source = self.make_book("bad_growth.xlsx", ["Student Name", "Weight"], [["Asha", 12]])
-        with self.assertRaisesRegex(ValueError, "dob"):
+        with self.assertRaisesRegex(ValueError, "required source columns"):
             parse_excel_growth_records(source)
 
 
@@ -159,7 +159,7 @@ class ExcelToolsTests(unittest.TestCase):
         )
         records = [{"name": "Asha", "mother": "", "dob_iso": "2015-01-02",
                     "weight": 14.5, "height": 102}]
-        with self.assertRaisesRegex(ValueError, "Could not find screening headers"):
+        with self.assertRaisesRegex(ValueError, "Could not find all required screening headers"):
             update_excel_with_growth_records(records, screening, self.root / "should_not_exist.xlsx")
         self.assertFalse((self.root / "should_not_exist.xlsx").exists())
 
