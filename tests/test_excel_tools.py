@@ -97,7 +97,9 @@ class ExcelToolsTests(unittest.TestCase):
         ws = wb["Students"]
         self.assertEqual(ws["F2"].value, 14.5)
         self.assertEqual(ws["G2"].value, 102.0)
-        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["E2"].value)
+        self.assertEqual(load_workbook(screening, data_only=True)["Students"]["E2"].value, "Ramesh")
+        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["F2"].value)
+        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["G2"].value)
 
     def test_step1_excel_source_requires_dob_weight_height_headers(self):
         from pdf_to_excel_standalone import parse_excel_growth_records
@@ -221,7 +223,7 @@ class ExcelToolsTests(unittest.TestCase):
             ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
             [["Asha", "Sita", "2015-01-02", 14.5, 102]],
         )
-        with self.assertRaisesRegex(ValueError, "father"):
+        with self.assertRaisesRegex(ValueError, "(?i)father"):
             parse_excel_growth_records(source)
 
     def test_screening_row_with_blank_parent_name_is_reported_and_not_updated(self):
