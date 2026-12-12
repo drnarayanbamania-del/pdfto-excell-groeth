@@ -269,6 +269,15 @@ def launch_gui():
     log_text = scrolledtext.ScrolledText(log_frame, height=10, font=("Consolas", 9))
     log_text.pack(fill=tk.BOTH, expand=True)
 
+    def open_excel_tools():
+        try:
+            from excel_tools import launch_excel_tools
+            launch_excel_tools(root)
+        except Exception as e:
+            messagebox.showerror("Excel Tools", str(e))
+
+    tk.Button(root, text="📊 Open Excel Tools (Update / Merge / Convert)", command=open_excel_tools, bg="#673AB7", fg="white", font=("Segoe UI", 11, "bold"), height=2).pack(fill=tk.X, padx=50, pady=6)
+
     root.mainloop()
 
 
