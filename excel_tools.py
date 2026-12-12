@@ -137,24 +137,36 @@ def merge_workbooks(input_files, output_path, sheet_mode="first"):
 
         out_ws = out_wb.create_sheet(_unique_sheet_title(group_key, used_titles))
         out_ws.append(union_headers)
-        seen_rows = {}
+        seen_rows = []
         for file_name, source_sheet, headers, records in sources:
             source_map = {normalize_header(h): h for h in headers}
+            current_keys = set(source_map)
             for source_row, record in records:
                 values = [record.get(source_map.get(normalize_header(h))) for h in union_headers]
-                fingerprint = tuple(
-                    str(value).strip().casefold() if value is not None else ""
-                    for value in values
-                )
-                duplicate_of = seen_rows.get(fingerprint)
+                normalized_record = {
+                    normalize_header(header): (
+                        str(record.get(header)).strip().casefold()
+                        if record.get(header) is not None else ""
+                    )
+                    for header in headers
+                }
+                duplicate_of = None
+                for prior_keys, prior_record, prior_location in seen_rows:
+                    shared_keys = current_keys.intersection(prior_keys)
+                    if shared_keys and all(
+                        normalized_record.get(key, "") == prior_record.get(key, "")
+                        for key in shared_keys
+                    ):
+                        duplicate_of = prior_location
+                        break
                 if duplicate_of:
                     duplicate_report.append([
                         file_name, source_sheet, source_row,
                         duplicate_of[0], duplicate_of[1], duplicate_of[2],
-                        "Exact duplicate row; retained in merged data",
+                        "Matching values in shared columns; retained in merged data",
                     ])
                 else:
-                    seen_rows[fingerprint] = (file_name, source_sheet, source_row)
+                    seen_rows.append((current_keys, normalized_record, (file_name, source_sheet, source_row)))
                 out_ws.append(values)
                 total_rows += 1
 
