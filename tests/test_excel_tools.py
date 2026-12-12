@@ -269,23 +269,22 @@ class ExcelToolsTests(unittest.TestCase):
             def open(_path):
                 return FakePdf()
 
-        with patch.object(app, "pdfplumber", FakePdfPlumber):
-            pdf_records = app.parse_pdf_growth_records("sample.pdf")
-
-        self.assertEqual(len(pdf_records), 1)
-        self.assertEqual(pdf_records[0]["name"], "Asha")
-        self.assertEqual(pdf_records[0]["mother"], "Sita")
-        self.assertEqual(pdf_records[0]["dob_iso"], "2015-01-02")
-
         screening = self.make_book(
             "pdf_screening.xlsx",
             ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
             [["Asha", "Sita", datetime(2015, 1, 2), None, None]],
         )
         output = self.root / "pdf_updated.xlsx"
-        _, matched, not_matched = app.update_excel_with_pdf_data(
-            "sample.pdf", screening, output
-        )
+        with patch.object(app, "pdfplumber", FakePdfPlumber):
+            pdf_records = app.parse_pdf_growth_records("sample.pdf")
+            _, matched, not_matched = app.update_excel_with_pdf_data(
+                "sample.pdf", screening, output
+            )
+
+        self.assertEqual(len(pdf_records), 1)
+        self.assertEqual(pdf_records[0]["name"], "Asha")
+        self.assertEqual(pdf_records[0]["mother"], "Sita")
+        self.assertEqual(pdf_records[0]["dob_iso"], "2015-01-02")
         ws = load_workbook(output, data_only=True)["Sheet1"]
         self.assertEqual(matched, 1)
         self.assertEqual(not_matched, [])
