@@ -107,5 +107,91 @@ class ExcelToolsTests(unittest.TestCase):
             parse_excel_growth_records(source)
 
 
+    def test_same_dob_requires_exact_child_identity(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import update_excel_with_excel_data
+
+        source = self.make_book(
+            "same_dob_source.xlsx",
+            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102],
+             ["Ravi", "Gita", datetime(2015, 1, 2), 16.0, 108]],
+        )
+        screening = self.make_book(
+            "same_dob_screening.xlsx",
+            ["SN", "Child Name", "DOB", "Mother Name", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "Sita", None, None],
+             [2, "Mohan", datetime(2015, 1, 2), "Radha", None, None]],
+        )
+        output = self.root / "same_dob_updated.xlsx"
+        _, matched, not_matched = update_excel_with_excel_data(source, screening, output)
+        wb = load_workbook(output, data_only=True)
+        ws = wb["Sheet1"]
+        self.assertEqual(matched, 1)
+        self.assertEqual(ws["E2"].value, 14.5)
+        self.assertIsNone(ws["E3"].value)
+        self.assertEqual(len(not_matched), 1)
+        self.assertIn("identity", not_matched[0]["reason"].lower())
+
+    def test_source_header_can_follow_title_row(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import parse_excel_growth_records
+
+        path = self.root / "titled_source.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Monthly Growth Report"])
+        ws.append(["Child Name", "Mother Name", "DOB", "Weight", "Height"])
+        ws.append(["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102])
+        wb.save(path)
+        records = parse_excel_growth_records(path)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["name"], "Asha")
+
+    def test_screening_headers_are_required_instead_of_hardcoded_columns(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import update_excel_with_growth_records
+
+        screening = self.make_book(
+            "missing_screening_headers.xlsx",
+            ["SN", "Pupil", "DOB", "Other", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "keep", None, None]],
+        )
+        records = [{"name": "Asha", "mother": "", "dob_iso": "2015-01-02",
+                    "weight": 14.5, "height": 102}]
+        with self.assertRaisesRegex(ValueError, "Could not find screening headers"):
+            update_excel_with_growth_records(records, screening, self.root / "should_not_exist.xlsx")
+        self.assertFalse((self.root / "should_not_exist.xlsx").exists())
+
+
+    def test_father_name_is_included_in_exact_identity_matching(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import parse_excel_growth_records, update_excel_with_excel_data
+
+        source = self.make_book(
+            "father_source.xlsx",
+            ["Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102],
+             ["Asha", "Sita", "Mahesh", datetime(2015, 1, 2), 16.0, 108]],
+        )
+        screening = self.make_book(
+            "father_screening.xlsx",
+            ["SN", "Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"],
+            [[1, "Asha", "Sita", "Ramesh", datetime(2015, 1, 2), None, None],
+             [2, "Asha", "Sita", "Wrong Father", datetime(2015, 1, 2), None, None]],
+        )
+        parsed = parse_excel_growth_records(source)
+        self.assertEqual(parsed[0]["father"], "Ramesh")
+        output = self.root / "father_updated.xlsx"
+        _, matched, not_matched = update_excel_with_excel_data(source, screening, output)
+        wb = load_workbook(output, data_only=True)
+        ws = wb["Sheet1"]
+        self.assertEqual(matched, 1)
+        self.assertEqual(ws["F2"].value, 14.5)
+        self.assertIsNone(ws["F3"].value)
+        self.assertEqual(len(not_matched), 1)
+        self.assertEqual(not_matched[0]["father"], "Wrong Father")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -109,45 +109,44 @@ def _parse_excel_date(value):
 
 
 def parse_excel_growth_records(excel_path):
-    """Read child growth records from an Excel source using flexible header names."""
+    """Read growth records from an Excel source, locating a real header row."""
     if not load_workbook:
         raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
-
+    aliases = {
+        "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
+        "mother": {"mother", "mothername", "nameofmother", "guardianname"},
+        "father": {"father", "fathername", "nameofather", "parentname"},
+        "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
+        "weight": {"weight", "weightkg", "wt"},
+        "height": {"height", "heightcm", "length", "lengthcm"},
+    }
     wb = load_workbook(excel_path, read_only=True, data_only=True)
     try:
         ws = wb[wb.sheetnames[0]]
-        header_row = None
-        headers = []
-        for row_number, row in enumerate(ws.iter_rows(min_row=1, max_row=min(ws.max_row, 10), values_only=True), start=1):
+        header_row, headers = None, []
+        for row_number, row in enumerate(ws.iter_rows(min_row=1, max_row=min(ws.max_row, 20), values_only=True), start=1):
             values = list(row)
-            if any(v is not None and str(v).strip() for v in values):
+            found = {_field for header in values for _field, names in aliases.items()
+                     if _normalize_header(header) in names}
+            if {"dob", "weight", "height"}.issubset(found):
                 header_row, headers = row_number, values
                 break
         if header_row is None:
-            raise ValueError("Source Excel is empty.")
-
-        aliases = {
-            "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
-            "mother": {"mother", "mothername", "nameofmother", "guardianname"},
-            "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
-            "weight": {"weight", "weightkg", "wt"},
-            "height": {"height", "heightcm", "length", "lengthcm"},
-        }
+            raise ValueError("Could not find a header row containing required columns: dob, weight and height (searched the first 20 rows).")
         columns = {}
         for index, header in enumerate(headers):
             key = _normalize_header(header)
-            if not key:
-                continue
             for field, names in aliases.items():
                 if key in names and field not in columns:
                     columns[field] = index
         missing = [field for field in ("dob", "weight", "height") if field not in columns]
         if missing:
-            raise ValueError("Source Excel is missing required columns: " + ", ".join(missing) +
-                             ". Required: DOB, Weight and Height. Name/Mother are recommended for matching.")
-
+            raise ValueError("Source Excel is missing required columns: " + ", ".join(missing))
+        if not ({"name", "mother", "father"} & set(columns)):
+            raise ValueError("Source Excel must include Child Name, Mother Name or Father Name for safe identity matching.")
         records = []
-        for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
+        invalid_rows = []
+        for row_number, row in enumerate(ws.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
             values = list(row)
             if not any(v is not None for v in values):
                 continue
@@ -155,25 +154,25 @@ def parse_excel_growth_records(excel_path):
                 idx = columns.get(field)
                 return values[idx] if idx is not None and idx < len(values) else None
             dob = _parse_excel_date(get("dob"))
+            name = str(get("name") or "").strip()
+            mother = str(get("mother") or "").strip()
+            father = str(get("father") or "").strip()
             try:
                 weight = float(str(get("weight")).replace(",", "").strip())
                 height = float(str(get("height")).replace(",", "").strip())
             except (TypeError, ValueError):
+                invalid_rows.append(row_number)
                 continue
-            records.append({
-                "sno": len(records) + 1,
-                "name": str(get("name") or "").strip(),
-                "mother": str(get("mother") or "").strip(),
-                "dob_iso": dob,
-                "weight": weight,
-                "height": height,
-            })
+            if not dob or not (name or mother or father):
+                invalid_rows.append(row_number)
+                continue
+            records.append({"sno": len(records)+1, "name": name, "mother": mother, "father": father,
+                            "dob_iso": dob, "weight": weight, "height": height})
         if not records:
-            raise ValueError("No valid growth records found. Check DOB, Weight and Height values.")
+            raise ValueError("No valid growth records found. Check identity, DOB, Weight and Height values.")
         return records
     finally:
         wb.close()
-
 
 def update_excel_with_excel_data(source_excel_path, screening_excel_path, output_path=None):
     """Update screening workbook from an Excel growth-record source, like the PDF workflow."""
@@ -182,102 +181,86 @@ def update_excel_with_excel_data(source_excel_path, screening_excel_path, output
 
 
 def update_excel_with_growth_records(growth_records, excel_path, output_path=None):
-    """Match growth records to the screening workbook and update weight and height."""
-    pdf_by_dob = {}
-    for child in growth_records:
-        pdf_by_dob.setdefault(child['dob_iso'], []).append(child)
-
+    """Match by DOB plus exact available identity fields; never match on DOB alone."""
     if not load_workbook:
         raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
-
     wb = load_workbook(excel_path)
-    sheet_name = None
-    for name in wb.sheetnames:
-        if 'student' in name.lower() or 'school' in name.lower():
-            sheet_name = name
-            break
-    if not sheet_name:
-        sheet_name = wb.sheetnames[0]
+    sheet_name = next((name for name in wb.sheetnames if "student" in name.lower() or "school" in name.lower()), wb.sheetnames[0])
     ws = wb[sheet_name]
-
-    header_row = None
-    for row in ws.iter_rows(min_row=1, max_row=5, values_only=False):
-        for cell in row:
-            if cell.value and str(cell.value).strip().upper() in ('SN', 'S.NO', 'SNO'):
-                header_row = cell.row
-                break
-        if header_row:
+    aliases = {
+        "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
+        "mother": {"mother", "mothername", "nameofmother", "guardianname"},
+        "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
+        "weight": {"weight", "weightkg", "wt"},
+        "height": {"height", "heightcm", "length", "lengthcm"},
+    }
+    header_row, col_map = None, {}
+    for row_number in range(1, min(ws.max_row, 20) + 1):
+        candidate = {}
+        for cell in ws[row_number]:
+            key = _normalize_header(cell.value)
+            for field, names in aliases.items():
+                if key in names and field not in candidate:
+                    candidate[field] = cell.column
+        if {"dob", "weight", "height"}.issubset(candidate) and ({"name", "mother", "father"} & set(candidate)):
+            header_row, col_map = row_number, candidate
             break
-    if not header_row:
-        header_row = 3
-
-    col_map = {}
-    for cell in ws[header_row]:
-        if cell.value:
-            val = str(cell.value).strip().lower()
-            if 'name' in val and ('child' in val or 'student' in val):
-                col_map['name'] = cell.column
-            elif 'dob' in val or 'date of birth' in val:
-                col_map['dob'] = cell.column
-            elif 'mother' in val:
-                col_map['mother'] = cell.column
-            elif 'weight' in val:
-                col_map['weight'] = cell.column
-            elif 'height' in val or 'length' in val:
-                col_map['height'] = cell.column
-
-    col_map.setdefault('name', 3)
-    col_map.setdefault('dob', 5)
-    col_map.setdefault('mother', 22)
-    col_map.setdefault('weight', 10)
-    col_map.setdefault('height', 11)
-
-    matched = 0
-    not_matched = []
-    for row in ws.iter_rows(min_row=header_row + 1, max_row=ws.max_row, values_only=False):
-        sn_cell = row[0]
-        if sn_cell.value is None or not isinstance(sn_cell.value, (int, float)):
+    if header_row is None:
+        wb.close()
+        raise ValueError("Could not find screening headers for DOB, Weight, Height and Child Name, Mother Name or Father Name in the first 20 rows. No data was changed.")
+    by_dob = {}
+    for child in growth_records:
+        by_dob.setdefault(child.get("dob_iso", ""), []).append(child)
+    matched, not_matched = 0, []
+    for row_idx in range(header_row + 1, ws.max_row + 1):
+        excel_name = ws.cell(row=row_idx, column=col_map["name"]).value if "name" in col_map else None
+        excel_mother = ws.cell(row=row_idx, column=col_map["mother"]).value if "mother" in col_map else None
+        excel_father = ws.cell(row=row_idx, column=col_map["father"]).value if "father" in col_map else None
+        dob_iso = _parse_excel_date(ws.cell(row=row_idx, column=col_map["dob"]).value)
+        if not dob_iso or not (normalize(excel_name) or normalize(excel_mother) or normalize(excel_father)):
             continue
-        row_idx = sn_cell.row
-        excel_name = ws.cell(row=row_idx, column=col_map['name']).value
-        excel_dob = ws.cell(row=row_idx, column=col_map['dob']).value
-        excel_mother = ws.cell(row=row_idx, column=col_map['mother']).value
-        dob_iso = _parse_excel_date(excel_dob)
-        candidates = pdf_by_dob.get(dob_iso, [])
-        pdf_child = None
-        if len(candidates) == 1:
-            pdf_child = candidates[0]
-        elif len(candidates) > 1:
-            for child in candidates:
-                if normalize(excel_name) == normalize(child['name']):
-                    pdf_child = child
-                    break
-            if not pdf_child and excel_mother:
-                for child in candidates:
-                    if normalize(excel_mother) == normalize(child['mother']):
-                        pdf_child = child
-                        break
-            if not pdf_child:
-                for child in candidates:
-                    if normalize(excel_name) and (normalize(excel_name) in normalize(child['name']) or normalize(child['name']) in normalize(excel_name)):
-                        pdf_child = child
-                        break
-                if not pdf_child and excel_mother:
-                    for child in candidates:
-                        if normalize(excel_mother) in normalize(child['mother']) or normalize(child['mother']) in normalize(excel_mother):
-                            pdf_child = child
-                            break
-
-        if pdf_child:
-            ws.cell(row=row_idx, column=col_map['weight'], value=pdf_child['weight'])
-            ws.cell(row=row_idx, column=col_map['height'], value=pdf_child['height'])
+        candidates = by_dob.get(dob_iso, [])
+        identity_matches = []
+        for child in candidates:
+            target_identity = {
+                "name": normalize(excel_name),
+                "mother": normalize(excel_mother),
+                "father": normalize(excel_father),
+            }
+            source_identity = {
+                "name": normalize(child.get("name")),
+                "mother": normalize(child.get("mother")),
+                "father": normalize(child.get("father")),
+            }
+            # Compare every identity field populated on both sides. At least one
+            # field must overlap; any disagreement rejects the candidate.
+            shared_fields = [field for field in target_identity
+                             if target_identity[field] and source_identity[field]]
+            is_match = bool(shared_fields) and all(
+                target_identity[field] == source_identity[field] for field in shared_fields
+            )
+            if is_match:
+                identity_matches.append(child)
+        if len(identity_matches) == 1:
+            child = identity_matches[0]
+            ws.cell(row=row_idx, column=col_map["weight"], value=child["weight"])
+            ws.cell(row=row_idx, column=col_map["height"], value=child["height"])
             matched += 1
         else:
-            not_matched.append({'row': row_idx, 'name': excel_name, 'dob': dob_iso, 'mother': excel_mother})
-
+            not_matched.append({"row": row_idx, "name": excel_name, "dob": dob_iso,
+                                "mother": excel_mother, "father": excel_father,
+                                "reason": "No exact identity match" if not identity_matches else "Ambiguous identity match"})
     if output_path is None:
-        output_path = str(Path(excel_path).with_stem(Path(excel_path).stem + '_updated'))
+        output_path = str(Path(excel_path).with_stem(Path(excel_path).stem + "_updated"))
+    output = Path(output_path)
+    if output.resolve() == Path(excel_path).resolve():
+        wb.close()
+        raise ValueError("Output file must be different from the screening source workbook.")
+    if output.suffix.lower() != ".xlsx":
+        wb.close()
+        raise ValueError("Output file must have the .xlsx extension.")
     wb.save(output_path)
+    wb.close()
     return output_path, matched, not_matched
 
 
