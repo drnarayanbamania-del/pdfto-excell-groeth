@@ -86,15 +86,111 @@ def normalize(text):
 def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
     """Main function to update Excel with PDF data."""
     pdf_children = parse_pdf_growth_records(pdf_path)
+    return update_excel_with_growth_records(pdf_children, excel_path, output_path)
+
+
+
+def _normalize_header(value):
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").strip().lower())
+
+
+def _parse_excel_date(value):
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d")
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y", "%d-%m-%y"):
+        try:
+            return datetime.strptime(raw[:10], fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return raw
+
+
+def parse_excel_growth_records(excel_path):
+    """Read child growth records from an Excel source using flexible header names."""
+    if not load_workbook:
+        raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
+
+    wb = load_workbook(excel_path, read_only=True, data_only=True)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        header_row = None
+        headers = []
+        for row_number, row in enumerate(ws.iter_rows(min_row=1, max_row=min(ws.max_row, 10), values_only=True), start=1):
+            values = list(row)
+            if any(v is not None and str(v).strip() for v in values):
+                header_row, headers = row_number, values
+                break
+        if header_row is None:
+            raise ValueError("Source Excel is empty.")
+
+        aliases = {
+            "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
+            "mother": {"mother", "mothername", "nameofmother", "guardianname"},
+            "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
+            "weight": {"weight", "weightkg", "wt"},
+            "height": {"height", "heightcm", "length", "lengthcm"},
+        }
+        columns = {}
+        for index, header in enumerate(headers):
+            key = _normalize_header(header)
+            if not key:
+                continue
+            for field, names in aliases.items():
+                if key in names and field not in columns:
+                    columns[field] = index
+        missing = [field for field in ("dob", "weight", "height") if field not in columns]
+        if missing:
+            raise ValueError("Source Excel is missing required columns: " + ", ".join(missing) +
+                             ". Required: DOB, Weight and Height. Name/Mother are recommended for matching.")
+
+        records = []
+        for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
+            values = list(row)
+            if not any(v is not None for v in values):
+                continue
+            def get(field):
+                idx = columns.get(field)
+                return values[idx] if idx is not None and idx < len(values) else None
+            dob = _parse_excel_date(get("dob"))
+            try:
+                weight = float(str(get("weight")).replace(",", "").strip())
+                height = float(str(get("height")).replace(",", "").strip())
+            except (TypeError, ValueError):
+                continue
+            records.append({
+                "sno": len(records) + 1,
+                "name": str(get("name") or "").strip(),
+                "mother": str(get("mother") or "").strip(),
+                "dob_iso": dob,
+                "weight": weight,
+                "height": height,
+            })
+        if not records:
+            raise ValueError("No valid growth records found. Check DOB, Weight and Height values.")
+        return records
+    finally:
+        wb.close()
+
+
+def update_excel_with_excel_data(source_excel_path, screening_excel_path, output_path=None):
+    """Update screening workbook from an Excel growth-record source, like the PDF workflow."""
+    records = parse_excel_growth_records(source_excel_path)
+    return update_excel_with_growth_records(records, screening_excel_path, output_path)
+
+
+def update_excel_with_growth_records(growth_records, excel_path, output_path=None):
+    """Match growth records to the screening workbook and update weight and height."""
     pdf_by_dob = {}
-    for c in pdf_children:
-        pdf_by_dob.setdefault(c['dob_iso'], []).append(c)
+    for child in growth_records:
+        pdf_by_dob.setdefault(child['dob_iso'], []).append(child)
 
     if not load_workbook:
         raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
 
     wb = load_workbook(excel_path)
-    # Find data sheet
     sheet_name = None
     for name in wb.sheetnames:
         if 'student' in name.lower() or 'school' in name.lower():
@@ -104,7 +200,6 @@ def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
         sheet_name = wb.sheetnames[0]
     ws = wb[sheet_name]
 
-    # Find header row
     header_row = None
     for row in ws.iter_rows(min_row=1, max_row=5, values_only=False):
         for cell in row:
@@ -116,12 +211,11 @@ def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
     if not header_row:
         header_row = 3
 
-    # Find columns
     col_map = {}
     for cell in ws[header_row]:
         if cell.value:
             val = str(cell.value).strip().lower()
-            if 'name' in val and 'child' in val:
+            if 'name' in val and ('child' in val or 'student' in val):
                 col_map['name'] = cell.column
             elif 'dob' in val or 'date of birth' in val:
                 col_map['dob'] = cell.column
@@ -138,7 +232,6 @@ def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
     col_map.setdefault('weight', 10)
     col_map.setdefault('height', 11)
 
-    # Match and update
     matched = 0
     not_matched = []
     for row in ws.iter_rows(min_row=header_row + 1, max_row=ws.max_row, values_only=False):
@@ -149,29 +242,31 @@ def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
         excel_name = ws.cell(row=row_idx, column=col_map['name']).value
         excel_dob = ws.cell(row=row_idx, column=col_map['dob']).value
         excel_mother = ws.cell(row=row_idx, column=col_map['mother']).value
-
-        dob_iso = excel_dob.strftime('%Y-%m-%d') if hasattr(excel_dob, 'strftime') else str(excel_dob or '')
-        pdf_child = None
+        dob_iso = _parse_excel_date(excel_dob)
         candidates = pdf_by_dob.get(dob_iso, [])
-
+        pdf_child = None
         if len(candidates) == 1:
             pdf_child = candidates[0]
         elif len(candidates) > 1:
-            for c in candidates:
-                if normalize(excel_name) == normalize(c['name']):
-                    pdf_child = c; break
+            for child in candidates:
+                if normalize(excel_name) == normalize(child['name']):
+                    pdf_child = child
+                    break
             if not pdf_child and excel_mother:
-                for c in candidates:
-                    if normalize(excel_mother) == normalize(c['mother']):
-                        pdf_child = c; break
+                for child in candidates:
+                    if normalize(excel_mother) == normalize(child['mother']):
+                        pdf_child = child
+                        break
             if not pdf_child:
-                for c in candidates:
-                    if normalize(excel_name) in normalize(c['name']) or normalize(c['name']) in normalize(excel_name):
-                        pdf_child = c; break
+                for child in candidates:
+                    if normalize(excel_name) and (normalize(excel_name) in normalize(child['name']) or normalize(child['name']) in normalize(excel_name)):
+                        pdf_child = child
+                        break
                 if not pdf_child and excel_mother:
-                    for c in candidates:
-                        if normalize(excel_mother) in normalize(c['mother']) or normalize(c['mother']) in normalize(excel_mother):
-                            pdf_child = c; break
+                    for child in candidates:
+                        if normalize(excel_mother) in normalize(child['mother']) or normalize(child['mother']) in normalize(excel_mother):
+                            pdf_child = child
+                            break
 
         if pdf_child:
             ws.cell(row=row_idx, column=col_map['weight'], value=pdf_child['weight'])
@@ -184,6 +279,8 @@ def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
         output_path = str(Path(excel_path).with_stem(Path(excel_path).stem + '_updated'))
     wb.save(output_path)
     return output_path, matched, not_matched
+
+
 
 
 # ============================================================
@@ -200,6 +297,8 @@ def launch_gui():
     root.minsize(740, 580)
 
     pdf_path = [None]
+    source_excel_path = [None]
+    source_type = ["PDF"]
     excel_path = [None]
     output_path = [None]
 
@@ -209,10 +308,20 @@ def launch_gui():
         root.update_idletasks()
 
     def select_pdf():
-        path = filedialog.askopenfilename(title="Select Growth Record PDF", filetypes=[("PDF", "*.pdf"), ("All", "*.*")])
+        path = filedialog.askopenfilename(title="Select Growth Record PDF", filetypes=[("PDF", "*.pdf")])
         if path:
             pdf_path[0] = path
-            pdf_label.config(text=os.path.basename(path), fg="black")
+            source_excel_path[0] = None
+            source_type[0] = "PDF"
+            source_label.config(text="PDF: " + os.path.basename(path), fg="black")
+
+    def select_source_excel():
+        path = filedialog.askopenfilename(title="Select Growth Record Excel", filetypes=[("Excel workbook", "*.xlsx")])
+        if path:
+            source_excel_path[0] = path
+            pdf_path[0] = None
+            source_type[0] = "Excel"
+            source_label.config(text="Excel: " + os.path.basename(path), fg="black")
 
     def select_excel():
         path = filedialog.askopenfilename(title="Select Screening Excel", filetypes=[("Excel", "*.xlsx *.xls"), ("All", "*.*")])
@@ -227,15 +336,18 @@ def launch_gui():
             out_label.config(text=os.path.basename(path), fg="black")
 
     def process():
-        if not pdf_path[0] or not excel_path[0]:
-            messagebox.showerror("Error", "Please select both PDF and Excel files!")
+        if (source_type[0] == "PDF" and not pdf_path[0]) or (source_type[0] == "Excel" and not source_excel_path[0]) or not excel_path[0]:
+            messagebox.showerror("Error", "Please select a PDF or source Excel file, and the screening Excel file!")
             return
         log_text.delete(1.0, tk.END)
         log("Starting...")
 
         def run():
             try:
-                out, matched, not_matched = update_excel_with_pdf_data(pdf_path[0], excel_path[0], output_path[0])
+                if source_type[0] == "PDF":
+                    out, matched, not_matched = update_excel_with_pdf_data(pdf_path[0], excel_path[0], output_path[0])
+                else:
+                    out, matched, not_matched = update_excel_with_excel_data(source_excel_path[0], excel_path[0], output_path[0])
                 root.after(0, lambda: log(f"\n✅ Success! Matched: {matched}, Not matched: {len(not_matched)}"))
                 root.after(0, lambda: log(f"Saved to: {out}"))
                 root.after(0, lambda: messagebox.showinfo("Done", f"Updated Excel saved to:\n{out}\n\nMatched: {matched}\nNot matched: {len(not_matched)}"))
@@ -246,20 +358,25 @@ def launch_gui():
         threading.Thread(target=run, daemon=True).start()
 
     # UI Layout
-    tk.Label(root, text="📄 PDF Growth Records → 📊 Excel Screening Data", font=("Segoe UI", 14, "bold")).pack(pady=15)
+    tk.Label(root, text="📄 PDF / 📊 Excel Growth Records → Excel Screening Data", font=("Segoe UI", 14, "bold")).pack(pady=12)
+
+    source_frame = tk.LabelFrame(root, text="Step 1: Select Growth Record Source (PDF or Excel)", padx=10, pady=8)
+    source_frame.pack(fill=tk.X, padx=20, pady=5)
+    source_label = tk.Label(source_frame, text="No source file selected", fg="gray", anchor="w")
+    source_label.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+    tk.Button(source_frame, text="Select PDF", command=select_pdf, bg="#4CAF50", fg="white", font=("Segoe UI", 10, "bold")).pack(side=tk.RIGHT, padx=4)
+    tk.Button(source_frame, text="Select Excel", command=select_source_excel, bg="#2176C7", fg="white", font=("Segoe UI", 10, "bold")).pack(side=tk.RIGHT, padx=4)
 
     for title, var, cmd, color in [
-        ("Step 1: Select Growth Record PDF", pdf_path, select_pdf, "#4CAF50"),
         ("Step 2: Select Screening Excel", excel_path, select_excel, "#2196F3"),
         ("Step 3: Output File (optional)", output_path, select_output, "#FF9800"),
     ]:
-        f = tk.LabelFrame(root, text=title, padx=10, pady=10)
+        f = tk.LabelFrame(root, text=title, padx=10, pady=8)
         f.pack(fill=tk.X, padx=20, pady=5)
         lbl = tk.Label(f, text="No file selected", fg="gray")
         lbl.pack(side=tk.LEFT, padx=5)
         tk.Button(f, text="Browse" if "Output" not in title else "Choose Output", command=cmd, bg=color, fg="white", font=("Segoe UI", 10, "bold")).pack(side=tk.RIGHT, padx=5)
-        if "PDF" in title: pdf_label = lbl
-        elif "Excel" in title: excel_label = lbl
+        if "Screening" in title: excel_label = lbl
         else: out_label = lbl
 
     tk.Button(root, text="🚀 Process & Update Excel", command=process, bg="#E91E63", fg="white", font=("Segoe UI", 12, "bold"), height=2).pack(fill=tk.X, padx=50, pady=15)
@@ -277,14 +394,6 @@ def launch_gui():
     global log_text
     log_text = scrolledtext.ScrolledText(log_frame, height=10, font=("Consolas", 9))
     log_text.pack(fill=tk.BOTH, expand=True)
-
-    def open_excel_tools():
-        try:
-            from excel_tools import launch_excel_tools
-            launch_excel_tools(root)
-        except Exception as e:
-            messagebox.showerror("Excel Tools", str(e))
-
 
     root.mainloop()
 
