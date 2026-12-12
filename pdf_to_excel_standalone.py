@@ -40,7 +40,7 @@ except ImportError:
 # CORE LOGIC: PDF Parsing
 # ============================================================
 def parse_pdf_growth_records(pdf_path):
-    """Parse growth record PDF and return list of children with weight/height."""
+    """Parse supported PDF rows. Father name is blank until extracted from a verified PDF field."""
     if not pdfplumber:
         raise RuntimeError("pdfplumber not installed. Run: pip install pdfplumber")
 
@@ -67,7 +67,10 @@ def parse_pdf_growth_records(pdf_path):
                     d, m, y = dob.split('/')
                     dob_iso = f"{y}-{m}-{d}"
                     children.append({
-                        'sno': sno, 'name': name, 'mother': mother,
+                        # The currently supported PDF row layout does not expose
+                        # a verified Father Name field. Keep it blank so the
+                        # strict three-name matcher safely rejects this record.
+                        'sno': sno, 'name': name, 'mother': mother, 'father': '',
                         'dob': dob, 'dob_iso': dob_iso, 'gender': gender,
                         'category': category, 'weight': weight, 'height': height
                     })
@@ -84,7 +87,7 @@ def normalize(text):
 # CORE LOGIC: Excel Updating
 # ============================================================
 def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
-    """Main function to update Excel with PDF data."""
+    """Update from PDF only when all three identity names are available and match."""
     pdf_children = parse_pdf_growth_records(pdf_path)
     return update_excel_with_growth_records(pdf_children, excel_path, output_path)
 
