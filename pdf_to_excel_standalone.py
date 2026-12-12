@@ -131,7 +131,7 @@ def parse_excel_growth_records(excel_path):
                 header_row, headers = row_number, values
                 break
         if header_row is None:
-            raise ValueError("Could not find a header row containing DOB, Weight and Height in the first 20 rows.")
+            raise ValueError("Could not find a header row containing required columns: dob, weight and height (searched the first 20 rows).")
         columns = {}
         for index, header in enumerate(headers):
             key = _normalize_header(header)
