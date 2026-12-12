@@ -71,5 +71,41 @@ class ExcelToolsTests(unittest.TestCase):
             merge_workbooks([source, other], source)
 
 
+    def test_step1_excel_source_updates_screening_like_pdf(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import parse_excel_growth_records, update_excel_with_excel_data
+
+        source = self.make_book(
+            "growth_source.xlsx",
+            ["Student Name", "Mother Name", "DOB", "Weight (kg)", "Height (cm)"],
+            [["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102.0]],
+        )
+        screening = self.make_book(
+            "screening.xlsx",
+            ["SN", "Child Name", "DOB", "Mother Name", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "Sita", None, None]],
+            sheet="Students",
+        )
+        parsed = parse_excel_growth_records(source)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["dob_iso"], "2015-01-02")
+        output = self.root / "screening_updated.xlsx"
+        out, matched, not_matched = update_excel_with_excel_data(source, screening, output)
+        self.assertEqual(matched, 1)
+        self.assertEqual(not_matched, [])
+        wb = load_workbook(out, data_only=True)
+        ws = wb["Students"]
+        self.assertEqual(ws["E2"].value, 14.5)
+        self.assertEqual(ws["F2"].value, 102.0)
+        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["E2"].value)
+
+    def test_step1_excel_source_requires_dob_weight_height_headers(self):
+        from pdf_to_excel_standalone import parse_excel_growth_records
+
+        source = self.make_book("bad_growth.xlsx", ["Student Name", "Weight"], [["Asha", 12]])
+        with self.assertRaisesRegex(ValueError, "DOB"):
+            parse_excel_growth_records(source)
+
+
 if __name__ == "__main__":
     unittest.main()
