@@ -161,7 +161,7 @@ class ExcelToolsTests(unittest.TestCase):
         )
         records = [{"name": "Asha", "mother": "", "dob_iso": "2015-01-02",
                     "weight": 14.5, "height": 102}]
-        with self.assertRaisesRegex(ValueError, "Could not find all required screening headers"):
+        with self.assertRaisesRegex(ValueError, "Could not find required screening headers"):
             update_excel_with_growth_records(records, screening, self.root / "should_not_exist.xlsx")
         self.assertFalse((self.root / "should_not_exist.xlsx").exists())
 
