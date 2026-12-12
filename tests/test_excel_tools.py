@@ -164,5 +164,34 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertFalse((self.root / "should_not_exist.xlsx").exists())
 
 
+    def test_father_name_is_included_in_exact_identity_matching(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import parse_excel_growth_records, update_excel_with_excel_data
+
+        source = self.make_book(
+            "father_source.xlsx",
+            ["Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102],
+             ["Asha", "Sita", "Mahesh", datetime(2015, 1, 2), 16.0, 108]],
+        )
+        screening = self.make_book(
+            "father_screening.xlsx",
+            ["SN", "Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"],
+            [[1, "Asha", "Sita", "Ramesh", datetime(2015, 1, 2), None, None],
+             [2, "Asha", "Sita", "Wrong Father", datetime(2015, 1, 2), None, None]],
+        )
+        parsed = parse_excel_growth_records(source)
+        self.assertEqual(parsed[0]["father"], "Ramesh")
+        output = self.root / "father_updated.xlsx"
+        _, matched, not_matched = update_excel_with_excel_data(source, screening, output)
+        wb = load_workbook(output, data_only=True)
+        ws = wb["Sheet1"]
+        self.assertEqual(matched, 1)
+        self.assertEqual(ws["F2"].value, 14.5)
+        self.assertIsNone(ws["F3"].value)
+        self.assertEqual(len(not_matched), 1)
+        self.assertEqual(not_matched[0]["father"], "Wrong Father")
+
+
 if __name__ == "__main__":
     unittest.main()
