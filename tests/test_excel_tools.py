@@ -103,7 +103,7 @@ class ExcelToolsTests(unittest.TestCase):
         from pdf_to_excel_standalone import parse_excel_growth_records
 
         source = self.make_book("bad_growth.xlsx", ["Student Name", "Weight"], [["Asha", 12]])
-        with self.assertRaisesRegex(ValueError, "DOB"):
+        with self.assertRaisesRegex(ValueError, "dob"):
             parse_excel_growth_records(source)
 
 
