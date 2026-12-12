@@ -10,6 +10,8 @@ on:
       - "excel_tools.py"
       - "tests/**"
       - ".github/workflows/build-exe.yml"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
