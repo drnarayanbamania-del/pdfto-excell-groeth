@@ -248,7 +248,7 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertIn("Missing", not_matched[0]["reason"])
 
 
-    def test_pdf_records_without_verified_father_name_never_update_measurements(self):
+    def test_pdf_matches_exact_child_mother_and_dob_without_father_column(self):
         from datetime import datetime
         from unittest.mock import patch
         import pdf_to_excel_standalone as app
@@ -275,22 +275,50 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertEqual(len(pdf_records), 1)
         self.assertEqual(pdf_records[0]["name"], "Asha")
         self.assertEqual(pdf_records[0]["mother"], "Sita")
-        self.assertEqual(pdf_records[0]["father"], "")
+        self.assertEqual(pdf_records[0]["dob_iso"], "2015-01-02")
 
         screening = self.make_book(
-            "pdf_strict_screening.xlsx",
-            ["Child Name", "Father Name", "Mother Name", "DOB", "Weight", "Height"],
-            [["Asha", "Ramesh", "Sita", datetime(2015, 1, 2), None, None]],
+            "pdf_screening.xlsx",
+            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", datetime(2015, 1, 2), None, None]],
         )
-        output = self.root / "pdf_strict_output.xlsx"
-        _, matched, not_matched = app.update_excel_with_growth_records(
-            pdf_records, screening, output
+        output = self.root / "pdf_updated.xlsx"
+        _, matched, not_matched = app.update_excel_with_pdf_data(
+            "sample.pdf", screening, output
+        )
+        ws = load_workbook(output, data_only=True)["Sheet1"]
+        self.assertEqual(matched, 1)
+        self.assertEqual(not_matched, [])
+        self.assertEqual(ws["D2"].value, 14.5)
+        self.assertEqual(ws["E2"].value, 102)
+
+    def test_pdf_does_not_update_when_child_or_mother_or_dob_differs(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import update_excel_with_growth_records
+
+        screening = self.make_book(
+            "pdf_mismatch_screening.xlsx",
+            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
+            [
+                ["Wrong Child", "Sita", datetime(2015, 1, 2), None, None],
+                ["Asha", "Wrong Mother", datetime(2015, 1, 2), None, None],
+                ["Asha", "Sita", datetime(2015, 1, 3), None, None],
+            ],
+        )
+        records = [{
+            "name": "Asha", "mother": "Sita", "father": "",
+            "dob_iso": "2015-01-02", "weight": 14.5, "height": 102,
+        }]
+        output = self.root / "pdf_mismatch_output.xlsx"
+        _, matched, not_matched = update_excel_with_growth_records(
+            records, screening, output, identity_fields=("name", "mother")
         )
         ws = load_workbook(output, data_only=True)["Sheet1"]
         self.assertEqual(matched, 0)
-        self.assertIsNone(ws["E2"].value)
-        self.assertIsNone(ws["F2"].value)
-        self.assertIn("No exact identity match", not_matched[0]["reason"])
+        self.assertEqual(len(not_matched), 3)
+        for row in range(2, 5):
+            self.assertIsNone(ws.cell(row=row, column=4).value)
+            self.assertIsNone(ws.cell(row=row, column=5).value)
 
 
 
