@@ -77,13 +77,13 @@ class ExcelToolsTests(unittest.TestCase):
 
         source = self.make_book(
             "growth_source.xlsx",
-            ["Student Name", "Mother Name", "DOB", "Weight (kg)", "Height (cm)"],
-            [["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102.0]],
+            ["Student Name", "Mother Name", "Father Name", "DOB", "Weight (kg)", "Height (cm)"],
+            [["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102.0]],
         )
         screening = self.make_book(
             "screening.xlsx",
-            ["SN", "Child Name", "DOB", "Mother Name", "Weight", "Height"],
-            [[1, "Asha", datetime(2015, 1, 2), "Sita", None, None]],
+            ["SN", "Child Name", "DOB", "Mother Name", "Father Name", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "Sita", "Ramesh", None, None]],
             sheet="Students",
         )
         parsed = parse_excel_growth_records(source)
@@ -95,8 +95,8 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertEqual(not_matched, [])
         wb = load_workbook(out, data_only=True)
         ws = wb["Students"]
-        self.assertEqual(ws["E2"].value, 14.5)
-        self.assertEqual(ws["F2"].value, 102.0)
+        self.assertEqual(ws["F2"].value, 14.5)
+        self.assertEqual(ws["G2"].value, 102.0)
         self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["E2"].value)
 
     def test_step1_excel_source_requires_dob_weight_height_headers(self):
@@ -113,23 +113,23 @@ class ExcelToolsTests(unittest.TestCase):
 
         source = self.make_book(
             "same_dob_source.xlsx",
-            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
-            [["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102],
-             ["Ravi", "Gita", datetime(2015, 1, 2), 16.0, 108]],
+            ["Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102],
+             ["Ravi", "Gita", "Mahesh", datetime(2015, 1, 2), 16.0, 108]],
         )
         screening = self.make_book(
             "same_dob_screening.xlsx",
-            ["SN", "Child Name", "DOB", "Mother Name", "Weight", "Height"],
-            [[1, "Asha", datetime(2015, 1, 2), "Sita", None, None],
-             [2, "Mohan", datetime(2015, 1, 2), "Radha", None, None]],
+            ["SN", "Child Name", "DOB", "Mother Name", "Father Name", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "Sita", "Ramesh", None, None],
+             [2, "Mohan", datetime(2015, 1, 2), "Radha", "Wrong Father", None, None]],
         )
         output = self.root / "same_dob_updated.xlsx"
         _, matched, not_matched = update_excel_with_excel_data(source, screening, output)
         wb = load_workbook(output, data_only=True)
         ws = wb["Sheet1"]
         self.assertEqual(matched, 1)
-        self.assertEqual(ws["E2"].value, 14.5)
-        self.assertIsNone(ws["E3"].value)
+        self.assertEqual(ws["F2"].value, 14.5)
+        self.assertIsNone(ws["F3"].value)
         self.assertEqual(len(not_matched), 1)
         self.assertIn("identity", not_matched[0]["reason"].lower())
 
@@ -141,8 +141,8 @@ class ExcelToolsTests(unittest.TestCase):
         wb = Workbook()
         ws = wb.active
         ws.append(["Monthly Growth Report"])
-        ws.append(["Child Name", "Mother Name", "DOB", "Weight", "Height"])
-        ws.append(["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102])
+        ws.append(["Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"])
+        ws.append(["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102])
         wb.save(path)
         records = parse_excel_growth_records(path)
         self.assertEqual(len(records), 1)
