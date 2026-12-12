@@ -246,5 +246,51 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertIn("Missing", not_matched[0]["reason"])
 
 
+    def test_pdf_records_without_verified_father_name_never_update_measurements(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        import pdf_to_excel_standalone as app
+
+        class FakePage:
+            def extract_text(self):
+                return "1 Asha Children(0-5) Sita 02/01/2015 F A 14.5 102 02/01/2026"
+
+        class FakePdf:
+            pages = [FakePage()]
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        class FakePdfPlumber:
+            @staticmethod
+            def open(_path):
+                return FakePdf()
+
+        with patch.object(app, "pdfplumber", FakePdfPlumber):
+            pdf_records = app.parse_pdf_growth_records("sample.pdf")
+
+        self.assertEqual(len(pdf_records), 1)
+        self.assertEqual(pdf_records[0]["name"], "Asha")
+        self.assertEqual(pdf_records[0]["mother"], "Sita")
+        self.assertEqual(pdf_records[0]["father"], "")
+
+        screening = self.make_book(
+            "pdf_strict_screening.xlsx",
+            ["Child Name", "Father Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "Ramesh", "Sita", datetime(2015, 1, 2), None, None]],
+        )
+        output = self.root / "pdf_strict_output.xlsx"
+        _, matched, not_matched = app.update_excel_with_growth_records(
+            pdf_records, screening, output
+        )
+        ws = load_workbook(output, data_only=True)["Sheet1"]
+        self.assertEqual(matched, 0)
+        self.assertIsNone(ws["E2"].value)
+        self.assertIsNone(ws["F2"].value)
+        self.assertIn("No exact identity match", not_matched[0]["reason"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
