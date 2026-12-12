@@ -154,7 +154,7 @@ class ExcelToolsTests(unittest.TestCase):
 
         screening = self.make_book(
             "missing_screening_headers.xlsx",
-            ["SN", "Name", "DOB", "Other", "Weight", "Height"],
+            ["SN", "Pupil", "DOB", "Other", "Weight", "Height"],
             [[1, "Asha", datetime(2015, 1, 2), "keep", None, None]],
         )
         records = [{"name": "Asha", "mother": "", "dob_iso": "2015-01-02",
