@@ -128,7 +128,7 @@ def parse_excel_growth_records(excel_path):
             values = list(row)
             found = {_field for header in values for _field, names in aliases.items()
                      if _normalize_header(header) in names}
-            if {"dob", "weight", "height"}.issubset(found):
+            if {"name", "mother", "father", "dob", "weight", "height"}.issubset(found):
                 header_row, headers = row_number, values
                 break
         if header_row is None:
@@ -139,11 +139,11 @@ def parse_excel_growth_records(excel_path):
             for field, names in aliases.items():
                 if key in names and field not in columns:
                     columns[field] = index
-        missing = [field for field in ("dob", "weight", "height") if field not in columns]
+        missing = [field for field in ("name", "father", "mother", "dob", "weight", "height") if field not in columns]
         if missing:
             raise ValueError("Source Excel is missing required columns: " + ", ".join(missing))
-        if not ({"name", "mother", "father"} & set(columns)):
-            raise ValueError("Source Excel must include Child Name, Mother Name or Father Name for safe identity matching.")
+        if missing:
+            raise ValueError("Source Excel is missing required columns: " + ", ".join(missing))
         records = []
         invalid_rows = []
         for row_number, row in enumerate(ws.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
@@ -163,7 +163,7 @@ def parse_excel_growth_records(excel_path):
             except (TypeError, ValueError):
                 invalid_rows.append(row_number)
                 continue
-            if not dob or not (name or mother or father):
+            if not dob or not all(normalize(value) for value in (name, father, mother)):
                 invalid_rows.append(row_number)
                 continue
             records.append({"sno": len(records)+1, "name": name, "mother": mother, "father": father,
@@ -181,7 +181,7 @@ def update_excel_with_excel_data(source_excel_path, screening_excel_path, output
 
 
 def update_excel_with_growth_records(growth_records, excel_path, output_path=None):
-    """Match by DOB plus exact available identity fields; never match on DOB alone."""
+    """Update only when DOB and all three names match exactly; fail closed otherwise."""
     if not load_workbook:
         raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
     wb = load_workbook(excel_path)
@@ -203,12 +203,12 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
             for field, names in aliases.items():
                 if key in names and field not in candidate:
                     candidate[field] = cell.column
-        if {"dob", "weight", "height"}.issubset(candidate) and ({"name", "mother", "father"} & set(candidate)):
+        if {"name", "mother", "father", "dob", "weight", "height"}.issubset(candidate):
             header_row, col_map = row_number, candidate
             break
     if header_row is None:
         wb.close()
-        raise ValueError("Could not find screening headers for DOB, Weight, Height and Child Name, Mother Name or Father Name in the first 20 rows. No data was changed.")
+        raise ValueError("Could not find all required screening headers: Child Name, Father Name, Mother Name, DOB, Weight and Height in the first 20 rows. No data was changed.")
     by_dob = {}
     for child in growth_records:
         by_dob.setdefault(child.get("dob_iso", ""), []).append(child)
@@ -218,7 +218,12 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
         excel_mother = ws.cell(row=row_idx, column=col_map["mother"]).value if "mother" in col_map else None
         excel_father = ws.cell(row=row_idx, column=col_map["father"]).value if "father" in col_map else None
         dob_iso = _parse_excel_date(ws.cell(row=row_idx, column=col_map["dob"]).value)
-        if not dob_iso or not (normalize(excel_name) or normalize(excel_mother) or normalize(excel_father)):
+        if not any((excel_name, excel_mother, excel_father, dob_iso)):
+            continue
+        if not dob_iso or not all(normalize(value) for value in (excel_name, excel_father, excel_mother)):
+            not_matched.append({"row": row_idx, "name": excel_name, "dob": dob_iso,
+                                "mother": excel_mother, "father": excel_father,
+                                "reason": "Missing Child Name, Father Name, Mother Name or DOB"})
             continue
         candidates = by_dob.get(dob_iso, [])
         identity_matches = []
@@ -233,12 +238,12 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
                 "mother": normalize(child.get("mother")),
                 "father": normalize(child.get("father")),
             }
-            # Compare every identity field populated on both sides. At least one
-            # field must overlap; any disagreement rejects the candidate.
-            shared_fields = [field for field in target_identity
-                             if target_identity[field] and source_identity[field]]
-            is_match = bool(shared_fields) and all(
-                target_identity[field] == source_identity[field] for field in shared_fields
+            # Fail closed: all three identity fields must exist and match exactly.
+            # No partial-name, DOB-only, or fallback matching is permitted.
+            is_match = all(
+                target_identity[field] and source_identity[field]
+                and target_identity[field] == source_identity[field]
+                for field in ("name", "father", "mother")
             )
             if is_match:
                 identity_matches.append(child)
