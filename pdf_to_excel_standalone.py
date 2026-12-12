@@ -190,6 +190,7 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
     aliases = {
         "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
         "mother": {"mother", "mothername", "nameofmother", "guardianname"},
+        "father": {"father", "fathername", "nameofather", "parentname"},
         "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
         "weight": {"weight", "weightkg", "wt"},
         "height": {"height", "heightcm", "length", "lengthcm"},
