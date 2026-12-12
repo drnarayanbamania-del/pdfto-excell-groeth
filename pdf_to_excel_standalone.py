@@ -40,7 +40,7 @@ except ImportError:
 # CORE LOGIC: PDF Parsing
 # ============================================================
 def parse_pdf_growth_records(pdf_path):
-    """Parse supported PDF rows. Father name is blank until extracted from a verified PDF field."""
+    """Parse supported PDF rows with child name, mother name and DOB identity fields."""
     if not pdfplumber:
         raise RuntimeError("pdfplumber not installed. Run: pip install pdfplumber")
 
@@ -87,9 +87,9 @@ def normalize(text):
 # CORE LOGIC: Excel Updating
 # ============================================================
 def update_excel_with_pdf_data(pdf_path, excel_path, output_path=None):
-    """Update from PDF only when all three identity names are available and match."""
+    """Update PDF measurements only on exact Child Name + Mother Name + DOB match."""
     pdf_children = parse_pdf_growth_records(pdf_path)
-    return update_excel_with_growth_records(pdf_children, excel_path, output_path)
+    return update_excel_with_growth_records(pdf_children, excel_path, output_path, identity_fields=("name", "mother"))
 
 
 
@@ -181,8 +181,8 @@ def update_excel_with_excel_data(source_excel_path, screening_excel_path, output
     return update_excel_with_growth_records(records, screening_excel_path, output_path)
 
 
-def update_excel_with_growth_records(growth_records, excel_path, output_path=None):
-    """Update only when DOB and all three names match exactly; fail closed otherwise."""
+def update_excel_with_growth_records(growth_records, excel_path, output_path=None, identity_fields=("name", "father", "mother")):
+    """Update on DOB plus the selected exact identity fields; ambiguous matches fail closed."""
     if not load_workbook:
         raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
     wb = load_workbook(excel_path)
@@ -204,47 +204,47 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
             for field, names in aliases.items():
                 if key in names and field not in candidate:
                     candidate[field] = cell.column
-        if {"name", "mother", "father", "dob", "weight", "height"}.issubset(candidate):
+        required_headers = set(identity_fields) | {"dob", "weight", "height"}
+        if required_headers.issubset(candidate):
             header_row, col_map = row_number, candidate
             break
     if header_row is None:
         wb.close()
-        raise ValueError("Could not find all required screening headers: Child Name, Father Name, Mother Name, DOB, Weight and Height in the first 20 rows. No data was changed.")
+        identity_labels = {"name": "Child Name", "father": "Father Name", "mother": "Mother Name"}
+        required_label = ", ".join(identity_labels[field] for field in identity_fields)
+        raise ValueError(f"Could not find required screening headers: {required_label}, DOB, Weight and Height in the first 20 rows. No data was changed.")
     by_dob = {}
     for child in growth_records:
         by_dob.setdefault(child.get("dob_iso", ""), []).append(child)
     matched, not_matched = 0, []
     for row_idx in range(header_row + 1, ws.max_row + 1):
+        target_identity = {
+            field: ws.cell(row=row_idx, column=col_map[field]).value
+            for field in identity_fields
+        }
         excel_name = ws.cell(row=row_idx, column=col_map["name"]).value if "name" in col_map else None
         excel_mother = ws.cell(row=row_idx, column=col_map["mother"]).value if "mother" in col_map else None
         excel_father = ws.cell(row=row_idx, column=col_map["father"]).value if "father" in col_map else None
         dob_iso = _parse_excel_date(ws.cell(row=row_idx, column=col_map["dob"]).value)
-        if not any((excel_name, excel_mother, excel_father, dob_iso)):
+        if not any((*target_identity.values(), dob_iso)):
             continue
-        if not dob_iso or not all(normalize(value) for value in (excel_name, excel_father, excel_mother)):
+        if not dob_iso or not all(normalize(target_identity[field]) for field in identity_fields):
+            required_names = ", ".join({"name": "Child Name", "father": "Father Name", "mother": "Mother Name"}[field] for field in identity_fields)
             not_matched.append({"row": row_idx, "name": excel_name, "dob": dob_iso,
                                 "mother": excel_mother, "father": excel_father,
-                                "reason": "Missing Child Name, Father Name, Mother Name or DOB"})
+                                "reason": f"Missing {required_names} or DOB"})
             continue
         candidates = by_dob.get(dob_iso, [])
         identity_matches = []
         for child in candidates:
-            target_identity = {
-                "name": normalize(excel_name),
-                "mother": normalize(excel_mother),
-                "father": normalize(excel_father),
-            }
-            source_identity = {
-                "name": normalize(child.get("name")),
-                "mother": normalize(child.get("mother")),
-                "father": normalize(child.get("father")),
-            }
-            # Fail closed: all three identity fields must exist and match exactly.
-            # No partial-name, DOB-only, or fallback matching is permitted.
+            source_identity = {field: normalize(child.get(field)) for field in identity_fields}
+            target_normalized = {field: normalize(target_identity[field]) for field in identity_fields}
+            # Every identity field selected for this source type must exist and match.
+            # PDF uses Child + Mother; Excel-source matching uses all three names.
             is_match = all(
-                target_identity[field] and source_identity[field]
-                and target_identity[field] == source_identity[field]
-                for field in ("name", "father", "mother")
+                target_normalized[field] and source_identity[field]
+                and target_normalized[field] == source_identity[field]
+                for field in identity_fields
             )
             if is_match:
                 identity_matches.append(child)
