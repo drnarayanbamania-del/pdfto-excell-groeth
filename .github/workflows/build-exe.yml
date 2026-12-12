@@ -40,3 +40,5 @@ jobs:
           path: dist/PDF_Excel_Updater.exe
           if-no-files-found: error
           retention-days: 30
+
+# Trigger a Windows build whenever this workflow is updated.
