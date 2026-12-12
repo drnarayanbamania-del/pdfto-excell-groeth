@@ -77,13 +77,13 @@ class ExcelToolsTests(unittest.TestCase):
 
         source = self.make_book(
             "growth_source.xlsx",
-            ["Student Name", "Mother Name", "DOB", "Weight (kg)", "Height (cm)"],
-            [["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102.0]],
+            ["Student Name", "Mother Name", "Father Name", "DOB", "Weight (kg)", "Height (cm)"],
+            [["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102.0]],
         )
         screening = self.make_book(
             "screening.xlsx",
-            ["SN", "Child Name", "DOB", "Mother Name", "Weight", "Height"],
-            [[1, "Asha", datetime(2015, 1, 2), "Sita", None, None]],
+            ["SN", "Child Name", "DOB", "Mother Name", "Father Name", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "Sita", "Ramesh", None, None]],
             sheet="Students",
         )
         parsed = parse_excel_growth_records(source)
@@ -95,15 +95,17 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertEqual(not_matched, [])
         wb = load_workbook(out, data_only=True)
         ws = wb["Students"]
-        self.assertEqual(ws["E2"].value, 14.5)
-        self.assertEqual(ws["F2"].value, 102.0)
-        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["E2"].value)
+        self.assertEqual(ws["F2"].value, 14.5)
+        self.assertEqual(ws["G2"].value, 102.0)
+        self.assertEqual(load_workbook(screening, data_only=True)["Students"]["E2"].value, "Ramesh")
+        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["F2"].value)
+        self.assertIsNone(load_workbook(screening, data_only=True)["Students"]["G2"].value)
 
     def test_step1_excel_source_requires_dob_weight_height_headers(self):
         from pdf_to_excel_standalone import parse_excel_growth_records
 
         source = self.make_book("bad_growth.xlsx", ["Student Name", "Weight"], [["Asha", 12]])
-        with self.assertRaisesRegex(ValueError, "dob"):
+        with self.assertRaisesRegex(ValueError, "required source columns"):
             parse_excel_growth_records(source)
 
 
@@ -113,23 +115,23 @@ class ExcelToolsTests(unittest.TestCase):
 
         source = self.make_book(
             "same_dob_source.xlsx",
-            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
-            [["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102],
-             ["Ravi", "Gita", datetime(2015, 1, 2), 16.0, 108]],
+            ["Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102],
+             ["Ravi", "Gita", "Mahesh", datetime(2015, 1, 2), 16.0, 108]],
         )
         screening = self.make_book(
             "same_dob_screening.xlsx",
-            ["SN", "Child Name", "DOB", "Mother Name", "Weight", "Height"],
-            [[1, "Asha", datetime(2015, 1, 2), "Sita", None, None],
-             [2, "Mohan", datetime(2015, 1, 2), "Radha", None, None]],
+            ["SN", "Child Name", "DOB", "Mother Name", "Father Name", "Weight", "Height"],
+            [[1, "Asha", datetime(2015, 1, 2), "Sita", "Ramesh", None, None],
+             [2, "Mohan", datetime(2015, 1, 2), "Radha", "Wrong Father", None, None]],
         )
         output = self.root / "same_dob_updated.xlsx"
         _, matched, not_matched = update_excel_with_excel_data(source, screening, output)
         wb = load_workbook(output, data_only=True)
         ws = wb["Sheet1"]
         self.assertEqual(matched, 1)
-        self.assertEqual(ws["E2"].value, 14.5)
-        self.assertIsNone(ws["E3"].value)
+        self.assertEqual(ws["F2"].value, 14.5)
+        self.assertIsNone(ws["F3"].value)
         self.assertEqual(len(not_matched), 1)
         self.assertIn("identity", not_matched[0]["reason"].lower())
 
@@ -141,8 +143,8 @@ class ExcelToolsTests(unittest.TestCase):
         wb = Workbook()
         ws = wb.active
         ws.append(["Monthly Growth Report"])
-        ws.append(["Child Name", "Mother Name", "DOB", "Weight", "Height"])
-        ws.append(["Asha", "Sita", datetime(2015, 1, 2), 14.5, 102])
+        ws.append(["Child Name", "Mother Name", "Father Name", "DOB", "Weight", "Height"])
+        ws.append(["Asha", "Sita", "Ramesh", datetime(2015, 1, 2), 14.5, 102])
         wb.save(path)
         records = parse_excel_growth_records(path)
         self.assertEqual(len(records), 1)
@@ -159,7 +161,7 @@ class ExcelToolsTests(unittest.TestCase):
         )
         records = [{"name": "Asha", "mother": "", "dob_iso": "2015-01-02",
                     "weight": 14.5, "height": 102}]
-        with self.assertRaisesRegex(ValueError, "Could not find screening headers"):
+        with self.assertRaisesRegex(ValueError, "Could not find all required screening headers"):
             update_excel_with_growth_records(records, screening, self.root / "should_not_exist.xlsx")
         self.assertFalse((self.root / "should_not_exist.xlsx").exists())
 
@@ -191,6 +193,132 @@ class ExcelToolsTests(unittest.TestCase):
         self.assertIsNone(ws["F3"].value)
         self.assertEqual(len(not_matched), 1)
         self.assertEqual(not_matched[0]["father"], "Wrong Father")
+
+    def test_measurements_are_not_updated_when_any_identity_name_is_missing(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import update_excel_with_growth_records
+
+        screening = self.make_book(
+            "missing_identity_screening.xlsx",
+            ["Child Name", "Father Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "Ramesh", "Sita", datetime(2015, 1, 2), None, None]],
+        )
+        records = [{
+            "name": "Asha", "father": "Ramesh", "mother": "",
+            "dob_iso": "2015-01-02", "weight": 14.5, "height": 102,
+        }]
+        output = self.root / "missing_identity_output.xlsx"
+        _, matched, not_matched = update_excel_with_growth_records(records, screening, output)
+        ws = load_workbook(output, data_only=True)["Sheet1"]
+        self.assertEqual(matched, 0)
+        self.assertIsNone(ws["E2"].value)
+        self.assertIsNone(ws["F2"].value)
+        self.assertEqual(not_matched[0]["reason"], "No exact identity match")
+
+    def test_source_excel_requires_all_three_identity_columns(self):
+        from pdf_to_excel_standalone import parse_excel_growth_records
+
+        source = self.make_book(
+            "missing_father_column.xlsx",
+            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", "2015-01-02", 14.5, 102]],
+        )
+        with self.assertRaisesRegex(ValueError, "(?i)father"):
+            parse_excel_growth_records(source)
+
+    def test_screening_row_with_blank_parent_name_is_reported_and_not_updated(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import update_excel_with_growth_records
+
+        screening = self.make_book(
+            "blank_parent_screening.xlsx",
+            ["Child Name", "Father Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "", "Sita", datetime(2015, 1, 2), None, None]],
+        )
+        records = [{
+            "name": "Asha", "father": "Ramesh", "mother": "Sita",
+            "dob_iso": "2015-01-02", "weight": 14.5, "height": 102,
+        }]
+        output = self.root / "blank_parent_output.xlsx"
+        _, matched, not_matched = update_excel_with_growth_records(records, screening, output)
+        ws = load_workbook(output, data_only=True)["Sheet1"]
+        self.assertEqual(matched, 0)
+        self.assertIsNone(ws["E2"].value)
+        self.assertIsNone(ws["F2"].value)
+        self.assertIn("Missing", not_matched[0]["reason"])
+
+
+    def test_pdf_matches_exact_child_mother_and_dob_without_father_column(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        import pdf_to_excel_standalone as app
+
+        class FakePage:
+            def extract_text(self):
+                return "1 Asha Children(0-5) Sita 02/01/2015 F A 14.5 102 02/01/2026"
+
+        class FakePdf:
+            pages = [FakePage()]
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        class FakePdfPlumber:
+            @staticmethod
+            def open(_path):
+                return FakePdf()
+
+        screening = self.make_book(
+            "pdf_screening.xlsx",
+            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
+            [["Asha", "Sita", datetime(2015, 1, 2), None, None]],
+        )
+        output = self.root / "pdf_updated.xlsx"
+        with patch.object(app, "pdfplumber", FakePdfPlumber):
+            pdf_records = app.parse_pdf_growth_records("sample.pdf")
+            _, matched, not_matched = app.update_excel_with_pdf_data(
+                "sample.pdf", screening, output
+            )
+
+        self.assertEqual(len(pdf_records), 1)
+        self.assertEqual(pdf_records[0]["name"], "Asha")
+        self.assertEqual(pdf_records[0]["mother"], "Sita")
+        self.assertEqual(pdf_records[0]["dob_iso"], "2015-01-02")
+        ws = load_workbook(output, data_only=True)["Sheet1"]
+        self.assertEqual(matched, 1)
+        self.assertEqual(not_matched, [])
+        self.assertEqual(ws["D2"].value, 14.5)
+        self.assertEqual(ws["E2"].value, 102)
+
+    def test_pdf_does_not_update_when_child_or_mother_or_dob_differs(self):
+        from datetime import datetime
+        from pdf_to_excel_standalone import update_excel_with_growth_records
+
+        screening = self.make_book(
+            "pdf_mismatch_screening.xlsx",
+            ["Child Name", "Mother Name", "DOB", "Weight", "Height"],
+            [
+                ["Wrong Child", "Sita", datetime(2015, 1, 2), None, None],
+                ["Asha", "Wrong Mother", datetime(2015, 1, 2), None, None],
+                ["Asha", "Sita", datetime(2015, 1, 3), None, None],
+            ],
+        )
+        records = [{
+            "name": "Asha", "mother": "Sita", "father": "",
+            "dob_iso": "2015-01-02", "weight": 14.5, "height": 102,
+        }]
+        output = self.root / "pdf_mismatch_output.xlsx"
+        _, matched, not_matched = update_excel_with_growth_records(
+            records, screening, output, identity_fields=("name", "mother")
+        )
+        ws = load_workbook(output, data_only=True)["Sheet1"]
+        self.assertEqual(matched, 0)
+        self.assertEqual(len(not_matched), 3)
+        for row in range(2, 5):
+            self.assertIsNone(ws.cell(row=row, column=4).value)
+            self.assertIsNone(ws.cell(row=row, column=5).value)
+
 
 
 if __name__ == "__main__":

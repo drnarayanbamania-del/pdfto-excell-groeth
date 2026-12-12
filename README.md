@@ -6,7 +6,10 @@ A Windows desktop utility for updating growth-record Excel workbooks from PDF da
 
 ### Existing PDF workflow
 - Extracts child growth records (name, mother, DOB, gender, category, weight and height) from supported text-based PDF reports.
-- Matches records to an existing Excel screening workbook and updates weight and height.
+- **PDF matching rule:** updates an existing screening workbook only when Child Name, Mother Name and DOB all match exactly.
+- Father Name is not present in the supported PDF report format, so it is intentionally not used for PDF matching.
+- Missing, mismatched or ambiguous Child Name / Mother Name / DOB data is skipped and reported; Weight and Height are never updated on a partial match.
+- **Excel-to-Excel matching remains stricter:** Child Name, Father Name, Mother Name and DOB must all match exactly.
 - Saves the result to a separate output workbook.
 
 ### Excel tools
