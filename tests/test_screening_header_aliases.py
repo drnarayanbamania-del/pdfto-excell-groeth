@@ -18,8 +18,11 @@ def test_screening_headers_accept_mothers_name_and_height_length(tmp_path):
     ws["C4"] = "Date of Birth"
     ws["D4"] = "Weight (kg) *"
     ws["E4"] = "Height/Length (cm) *"
-    ws.append([])  # data row starts after the header row
-    ws.append(["Aarohi", "Rina", date(2021, 12, 23), 12.0, 89.0])
+    ws["A6"] = "Aarohi"
+    ws["B6"] = "Rina"
+    ws["C6"] = date(2021, 12, 23)
+    ws["D6"] = 12.0
+    ws["E6"] = 89.0
     wb.save(source)
     wb.close()
 
