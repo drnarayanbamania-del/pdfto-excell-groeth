@@ -117,11 +117,11 @@ def parse_excel_growth_records(excel_path):
         raise RuntimeError("openpyxl not installed. Run: pip install openpyxl")
     aliases = {
         "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
-        "mother": {"mother", "mothername", "nameofmother", "guardianname"},
+        "mother": {"mother", "mothername", "mothersname", "nameofmother", "guardianname"},
         "father": {"father", "fathername", "nameofather", "parentname"},
         "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
         "weight": {"weight", "weightkg", "wt"},
-        "height": {"height", "heightcm", "length", "lengthcm"},
+        "height": {"height", "heightcm", "heightlengthcm", "length", "lengthcm"},
     }
     wb = load_workbook(excel_path, read_only=True, data_only=True)
     try:
@@ -190,11 +190,11 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
     ws = wb[sheet_name]
     aliases = {
         "name": {"name", "childname", "studentname", "nameofchild", "beneficiaryname"},
-        "mother": {"mother", "mothername", "nameofmother", "guardianname"},
+        "mother": {"mother", "mothername", "mothersname", "nameofmother", "guardianname"},
         "father": {"father", "fathername", "nameofather", "parentname"},
         "dob": {"dob", "dateofbirth", "birthdate", "datebirth"},
         "weight": {"weight", "weightkg", "wt"},
-        "height": {"height", "heightcm", "length", "lengthcm"},
+        "height": {"height", "heightcm", "heightlengthcm", "length", "lengthcm"},
     }
     header_row, col_map = None, {}
     for row_number in range(1, min(ws.max_row, 20) + 1):
