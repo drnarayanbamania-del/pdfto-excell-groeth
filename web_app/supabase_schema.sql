@@ -1,0 +1,4 @@
+-- Reference schema for TECH BAMANIA Cloud.
+-- Already applied to Supabase project tmmauaydzhhfxkgqlzhe on 2026-12-16.
+-- RLS is enabled on both public tables. The Storage bucket is private.
+-- See Supabase migration initial_public_auth_history_private_storage.
