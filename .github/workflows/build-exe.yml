@@ -45,7 +45,7 @@ jobs:
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name PDF_Excel_Updater --icon assets/tech_bamania.ico --add-data "assets/tech_bamania.ico;assets" --collect-all pdfplumber --collect-all openpyxl --hidden-import excel_tools pdf_to_excel_standalone.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name PDF_Excel_Updater --icon assets/tech_bamania.ico --add-data "assets/tech_bamania.ico;assets" --collect-all pdfplumber --collect-all openpyxl --hidden-import excel_tools --hidden-import safety_tools --hidden-import pro_dashboard pdf_to_excel_standalone.py
 
       - name: Upload EXE as artifact
         uses: actions/upload-artifact@v4
