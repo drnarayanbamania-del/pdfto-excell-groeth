@@ -4,6 +4,14 @@ A Windows desktop utility for updating growth-record Excel workbooks from PDF da
 
 ## Features
 
+### TECH BAMANIA Pro dashboard (Phase 1)
+- New navy-and-gold dashboard is launched by default; the existing legacy GUI code remains in the project for compatibility.
+- Preview runs the existing matching engine against a temporary copy of the screening workbook, so the selected screening file is not modified during analysis.
+- Shows proposed Weight/Height changes, matched count, skipped count, and rejection reasons before applying.
+- Apply requires a prior preview, creates a timestamped backup in `TECH_BAMANIA_Backups`, and refuses to overwrite an existing output file.
+- Existing PDF/Excel identity matching rules and the Excel Tools (Update / Merge / Convert) remain available.
+
+
 ### Existing PDF workflow
 - Extracts child growth records (name, mother, DOB, gender, category, weight and height) from supported text-based PDF reports.
 - **PDF matching rule:** updates an existing screening workbook only when Child Name, Mother Name and DOB all match exactly.
