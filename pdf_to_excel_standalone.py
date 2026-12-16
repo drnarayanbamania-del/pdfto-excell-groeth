@@ -276,6 +276,15 @@ def update_excel_with_growth_records(growth_records, excel_path, output_path=Non
 # ============================================================
 # GUI
 # ============================================================
+def reset_selection_state(pdf_path, source_excel_path, source_type, excel_path, output_path):
+    """Reset GUI selections only; never delete or modify any selected files."""
+    pdf_path[0] = None
+    source_excel_path[0] = None
+    source_type[0] = "PDF"
+    excel_path[0] = None
+    output_path[0] = None
+
+
 def launch_gui():
     if not TKINTER_AVAILABLE:
         print("ERROR: tkinter not available. Install python3-tk or use command line.")
@@ -326,7 +335,13 @@ def launch_gui():
             out_label.config(text=os.path.basename(path), fg="black")
 
     def process():
-        if (source_type[0] == "PDF" and not pdf_path[0]) or (source_type[0] == "Excel" and not source_excel_path[0]) or not excel_path[0]:
+        # Snapshot selections so Clear Data cannot alter an in-progress operation.
+        selected_source_type = source_type[0]
+        selected_pdf_path = pdf_path[0]
+        selected_source_excel_path = source_excel_path[0]
+        selected_screening_path = excel_path[0]
+        selected_output_path = output_path[0]
+        if (selected_source_type == "PDF" and not selected_pdf_path) or (selected_source_type == "Excel" and not selected_source_excel_path) or not selected_screening_path:
             messagebox.showerror("Error", "Please select a PDF or source Excel file, and the screening Excel file!")
             return
         log_text.delete(1.0, tk.END)
@@ -334,10 +349,10 @@ def launch_gui():
 
         def run():
             try:
-                if source_type[0] == "PDF":
-                    out, matched, not_matched = update_excel_with_pdf_data(pdf_path[0], excel_path[0], output_path[0])
+                if selected_source_type == "PDF":
+                    out, matched, not_matched = update_excel_with_pdf_data(selected_pdf_path, selected_screening_path, selected_output_path)
                 else:
-                    out, matched, not_matched = update_excel_with_excel_data(source_excel_path[0], excel_path[0], output_path[0])
+                    out, matched, not_matched = update_excel_with_excel_data(selected_source_excel_path, selected_screening_path, selected_output_path)
                 root.after(0, lambda: log(f"\n✅ Success! Matched: {matched}, Not matched: {len(not_matched)}"))
                 root.after(0, lambda: log(f"Saved to: {out}"))
                 root.after(0, lambda: messagebox.showinfo("Done", f"Updated Excel saved to:\n{out}\n\nMatched: {matched}\nNot matched: {len(not_matched)}"))
@@ -369,7 +384,23 @@ def launch_gui():
         if "Screening" in title: excel_label = lbl
         else: out_label = lbl
 
-    tk.Button(root, text="🚀 Process & Update Excel", command=process, bg="#E91E63", fg="white", font=("Segoe UI", 12, "bold"), height=2).pack(fill=tk.X, padx=50, pady=15)
+    action_frame = tk.Frame(root)
+    action_frame.pack(fill=tk.X, padx=50, pady=15)
+    tk.Button(action_frame, text="🚀 Process & Update Excel", command=process, bg="#E91E63", fg="white", font=("Segoe UI", 12, "bold"), height=2).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+
+    def clear_data():
+        if not messagebox.askyesno(
+            "Clear Data",
+            "Clear all selected file paths and the log from this window?\\n\\nOriginal PDF and Excel files will NOT be deleted or changed."
+        ):
+            return
+        reset_selection_state(pdf_path, source_excel_path, source_type, excel_path, output_path)
+        source_label.config(text="No source file selected", fg="gray")
+        excel_label.config(text="No file selected", fg="gray")
+        out_label.config(text="No file selected", fg="gray")
+        log_text.delete(1.0, tk.END)
+
+    tk.Button(action_frame, text="🧹 Clear Data", command=clear_data, bg="#607D8B", fg="white", font=("Segoe UI", 11, "bold"), height=2).pack(side=tk.RIGHT, padx=(6, 0))
 
     def open_excel_tools():
         try:
