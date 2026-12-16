@@ -133,30 +133,6 @@ def launch_dashboard():
             output_path.set(chosen)
     ttk.Button(out_row, text="Choose output", command=choose_output, style="Dark.TButton").pack(side="right")
 
-    # Keep the main workflow controls directly beneath file selection so they
-    # remain visible without scrolling or resizing the dashboard.
-    actions = ttk.Frame(body)
-    actions.pack(fill="x", pady=(0, 12))
-    preview_button = ttk.Button(actions, text="Get Result  •  Analyze & Preview",
-                                 command=run_preview, style="Dark.TButton")
-    preview_button.pack(side="left")
-    apply_button = ttk.Button(actions, text="Confirm & Apply Update",
-                              command=run_apply, style="Gold.TButton")
-    apply_button.pack(side="left", padx=8)
-    def open_excel_tools():
-        try:
-            from excel_tools import launch_excel_tools
-            launch_excel_tools(root)
-        except Exception as exc:
-            messagebox.showerror("Excel Tools", str(exc))
-    ttk.Button(actions, text="Excel Tools  •  Merge / Update / Convert",
-               command=open_excel_tools).pack(side="right")
-    ttk.Button(actions, text="Clear Selection", command=lambda: (
-        source_path.set(""), screening_path.set(""), output_path.set(""),
-        latest_preview.update({"data": None}), clear_preview(),
-        status.set("Ready — select source and screening workbook.")
-    )).pack(side="right", padx=8)
-
     stats = ttk.Frame(body)
     stats.pack(fill="x", pady=(0, 12))
     stat_vars = [tk.StringVar(value="—") for _ in range(3)]
@@ -278,6 +254,32 @@ def launch_dashboard():
                     messagebox.showerror("Update failed", str(exc))))
         threading.Thread(target=worker, daemon=True).start()
 
+
+    # Create action buttons after their callback functions are defined.
+    # Pack them before the stats row so they stay visible below file selection.
+    actions = ttk.Frame(body)
+    actions.pack(fill="x", pady=(0, 12), before=stats)
+    preview_button = ttk.Button(actions, text="Get Result  •  Analyze & Preview",
+                                 command=run_preview, style="Dark.TButton")
+    preview_button.pack(side="left")
+    apply_button = ttk.Button(actions, text="Confirm & Apply Update",
+                              command=run_apply, style="Gold.TButton")
+    apply_button.pack(side="left", padx=8)
+
+    def open_excel_tools():
+        try:
+            from excel_tools import launch_excel_tools
+            launch_excel_tools(root)
+        except Exception as exc:
+            messagebox.showerror("Excel Tools", str(exc))
+
+    ttk.Button(actions, text="Excel Tools  •  Merge / Update / Convert",
+               command=open_excel_tools).pack(side="right")
+    ttk.Button(actions, text="Clear Selection", command=lambda: (
+        source_path.set(""), screening_path.set(""), output_path.set(""),
+        latest_preview.update({"data": None}), clear_preview(),
+        status.set("Ready — select source and screening workbook.")
+    )).pack(side="right", padx=8)
 
     footer = tk.Frame(root, bg=NAVY, height=38)
     footer.pack(fill="x", side="bottom")
