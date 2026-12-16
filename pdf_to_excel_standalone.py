@@ -285,14 +285,24 @@ def reset_selection_state(pdf_path, source_excel_path, source_type, excel_path, 
     output_path[0] = None
 
 
+def resource_path(relative_path):
+    """Resolve bundled resources in both source and PyInstaller one-file builds."""
+    base_path = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_path, relative_path)
+
+
 def launch_gui():
     if not TKINTER_AVAILABLE:
         print("ERROR: tkinter not available. Install python3-tk or use command line.")
         sys.exit(1)
 
     root = tk.Tk()
-    root.title("PDF to Excel Updater - Growth Records")
-    root.geometry("780x620")
+    root.title("TECH BAMANIA | PDF to Excel Updater")
+    try:
+        root.iconbitmap(resource_path(os.path.join("assets", "tech_bamania.ico")))
+    except Exception:
+        pass
+    root.geometry("780x660")
     root.minsize(740, 580)
 
     pdf_path = [None]
@@ -362,8 +372,19 @@ def launch_gui():
 
         threading.Thread(target=run, daemon=True).start()
 
-    # UI Layout
-    tk.Label(root, text="📄 PDF / 📊 Excel Growth Records → Excel Screening Data", font=("Segoe UI", 14, "bold")).pack(pady=12)
+    # UI Layout - TECH BAMANIA brand header
+    brand_frame = tk.Frame(root, bg="#10233F", height=76)
+    brand_frame.pack(fill=tk.X, padx=0, pady=(0, 12))
+    brand_frame.pack_propagate(False)
+    brand_mark = tk.Canvas(brand_frame, width=58, height=58, bg="#10233F", highlightthickness=0)
+    brand_mark.pack(side=tk.LEFT, padx=(18, 10), pady=8)
+    brand_mark.create_rectangle(3, 3, 55, 55, fill="#D5AD55", outline="#D5AD55")
+    brand_mark.create_text(29, 29, text="TB", fill="#10233F", font=("Segoe UI", 19, "bold"))
+    brand_text = tk.Frame(brand_frame, bg="#10233F")
+    brand_text.pack(side=tk.LEFT, fill=tk.Y, pady=10)
+    tk.Label(brand_text, text="TECH BAMANIA", bg="#10233F", fg="#F5D78E", font=("Segoe UI", 17, "bold")).pack(anchor="w")
+    tk.Label(brand_text, text="PDF TO EXCEL UPDATER", bg="#10233F", fg="white", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+    tk.Label(root, text="📄 PDF / 📊 Excel Growth Records → Excel Screening Data", font=("Segoe UI", 14, "bold")).pack(pady=8)
 
     source_frame = tk.LabelFrame(root, text="Step 1: Select Growth Record Source (PDF or Excel)", padx=10, pady=8)
     source_frame.pack(fill=tk.X, padx=20, pady=5)
